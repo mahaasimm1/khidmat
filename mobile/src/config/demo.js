@@ -91,6 +91,48 @@ export function addDemoDonation({ cause_id, amount, type, recurring }) {
     donation: donations[0],
     donations,
     allocations,
-    recurring: recurring ? { id: 'demo-recurring', amount, type, interval: 'monthly' } : null,
+    recurring: recurring ? addDemoRecurring({ cause_id, amount, type }) : null,
+  };
+}
+
+let demoRecurring = [];
+function addDemoRecurring({ cause_id, amount, type }) {
+  const next = new Date();
+  next.setMonth(next.getMonth() + 1);
+  const r = {
+    id: `demo-recurring-${Date.now()}`,
+    cause_id: cause_id || null,
+    cause_title: cause_id ? getDemoCause(cause_id)?.title || 'Cause' : 'Where most needed',
+    amount,
+    type: type || 'general',
+    interval: 'monthly',
+    next_charge_date: next.toISOString().slice(0, 10),
+    active: true,
+  };
+  demoRecurring = [r, ...demoRecurring];
+  return r;
+}
+export function getDemoRecurring() {
+  return demoRecurring;
+}
+export function cancelDemoRecurring(id) {
+  demoRecurring = demoRecurring.map((r) => (r.id === id ? { ...r, active: false } : r));
+  return { message: 'Recurring donation cancelled' };
+}
+
+export function getDemoTracking(id) {
+  const donation = demoDonations.find((d) => d.id === id) || demoDonations[0];
+  const utilized = donation.status === 'pending' ? 0 : Math.round(donation.amount * 0.6);
+  return {
+    donation,
+    utilizations: utilized
+      ? [{ id: 'u1', amount: utilized, date: '2026-12-20', vendor_name: 'Local supplier', purpose: 'Supplies for the cause', description: 'Demo utilization' }]
+      : [],
+    summary: { amount: donation.amount, utilized, remaining: donation.amount - utilized, percent_utilized: Math.round((utilized / donation.amount) * 100) },
+    steps: [
+      { status: 'pending', label: 'Donation recorded', done: true, at: donation.created_at },
+      { status: 'received', label: 'Received by the NGO', done: donation.status !== 'pending' },
+      { status: 'utilized', label: 'Fully spent on the cause', done: donation.status === 'utilized' },
+    ],
   };
 }
