@@ -1,133 +1,100 @@
-const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const supabase = require('../config/supabaseClient');
+const users = require('../repositories/users.repository');
+const { MANAGED, isGuest, verifyPassword, createAuthAccount, deleteAuthAccount } = require('../services/passwords');
+const { serverError } = require('./_errors');
 require('dotenv').config();
 
 const JWT_EXPIRY = '7d'; // token valid for 7 days
 
+// The NGO database only has two roles: donor and admin. Volunteers are donors
+// who register for events, so signup always creates a donor. Admin accounts
+// are created by the NGO (never through signup).
+const SELF_SIGNUP_ROLES = ['donor'];
+
+function signToken(user) {
+  return jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: JWT_EXPIRY });
+}
+
 // ---------- SIGNUP ----------
+// Body: { name, email, password, phone?, city? }  (role is ignored: always donor)
+// Same as the website: a Supabase Auth account + users row ("managed_by_supabase_auth") + donors row.
 async function signup(req, res) {
   try {
-    const { name, email, password, role, phone } = req.body;
+    const { name, email, password, phone, city } = req.body || {};
 
-    // Basic validation
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'name, email, and password are required' });
     }
-
-    const allowedRoles = ['donor', 'volunteer', 'admin'];
-    const finalRole = allowedRoles.includes(role) ? role : 'donor'; // default to donor if not given/invalid
-
-    // Check if user already exists
-    const { data: existingUser, error: lookupError } = await supabase
-      .from('users')
-      .select('id')
-      .eq('email', email)
-      .maybeSingle();
-
-    if (lookupError) {
-      console.error(lookupError);
-      return res.status(500).json({ error: 'Error checking existing user' });
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: 'password must be at least 6 characters' });
     }
 
-    if (existingUser) {
+    const existing = await users.findByEmail(email);
+    if (existing && isGuest(existing.password_hash)) {
+      return res.status(409).json({
+        error: 'This email was used for a donation or volunteering without an account. Please contact the NGO to activate it.',
+      });
+    }
+    if (existing) {
       return res.status(409).json({ error: 'A user with this email already exists' });
     }
 
-    // Hash password before storing
-    const password_hash = await bcrypt.hash(password, 10);
-
-    // Insert new user
-    const { data: newUser, error: insertError } = await supabase
-      .from('users')
-      .insert([{ name, email, password_hash, role: finalRole, phone }])
-      .select('id, name, email, role, phone, created_at')
-      .single();
-
-    if (insertError) {
-      console.error(insertError);
-      return res.status(500).json({ error: 'Error creating user' });
+    const cleanEmail = String(email).trim().toLowerCase();
+    let authUserId;
+    try {
+      authUserId = await createAuthAccount(cleanEmail, password);
+    } catch (err) {
+      if (err.status === 409) return res.status(409).json({ error: err.message });
+      throw err;
     }
 
-    // Issue JWT immediately so the client is logged in right after signup
-    const token = jwt.sign(
-      { id: newUser.id, role: newUser.role },
-      process.env.JWT_SECRET,
-      { expiresIn: JWT_EXPIRY }
-    );
+    let newUser;
+    try {
+      newUser = await users.createDonor({ name, email: cleanEmail, password_hash: MANAGED, phone, city });
+    } catch (err) {
+      await deleteAuthAccount(authUserId); // don't leave a login without a profile
+      throw err;
+    }
 
-    return res.status(201).json({ user: newUser, token });
+    return res.status(201).json({ user: newUser, token: signToken(newUser) });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
 // ---------- LOGIN ----------
 async function login(req, res) {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
     if (!email || !password) {
       return res.status(400).json({ error: 'email and password are required' });
     }
 
-    const { data: user, error } = await supabase
-      .from('users')
-      .select('id, name, email, password_hash, role, phone')
-      .eq('email', email)
-      .maybeSingle();
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error looking up user' });
-    }
+    const user = await users.findByEmailWithPassword(email);
 
     // Same generic error whether email doesn't exist or password is wrong,
     // so we don't leak which emails are registered
-    if (!user) {
+    if (!user || !(await verifyPassword(user.email, password, user.password_hash))) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    const passwordMatches = await bcrypt.compare(password, user.password_hash);
-    if (!passwordMatches) {
-      return res.status(401).json({ error: 'Invalid email or password' });
-    }
-
-    const token = jwt.sign(
-      { id: user.id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: JWT_EXPIRY }
-    );
-
-    // Never send password_hash back to the client
     const { password_hash, ...safeUser } = user;
-
-    return res.status(200).json({ user: safeUser, token });
+    return res.status(200).json({ user: safeUser, token: signToken(user) });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-// ---------- GET CURRENT USER (uses token from auth middleware) ----------
+// ---------- GET CURRENT USER ----------
 async function getMe(req, res) {
   try {
-    const { data: user, error } = await supabase
-      .from('users')
-      .select('id, name, email, role, phone, created_at')
-      .eq('id', req.user.id)
-      .single();
-
-    if (error || !user) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
+    const user = await users.findById(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
     return res.status(200).json({ user });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-module.exports = { signup, login, getMe };
+module.exports = { signup, login, getMe, SELF_SIGNUP_ROLES };

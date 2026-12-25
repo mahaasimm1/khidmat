@@ -1,157 +1,210 @@
-const supabase = require('../config/supabaseClient');
+const donations = require('../repositories/donations.repository');
+const users = require('../repositories/users.repository');
+const money = require('../repositories/money.repository');
+const { planAllocation, recordDonation, markReceived } = require('../services/donations.service');
+const { serverError } = require('./_errors');
+
+const DONATION_TYPES = ['general', 'zakat', 'sadaqah']; // NGO donation_type enum
+
+// Reads and checks a donation body (POST /donations and /preview).
+// Body: { cause_id?, amount, type?: general|zakat|sadaqah, recurring?: boolean }
+// Old clients may send type "one_time" (= general) or "recurring" (+ is_zakat).
+function parseDonationBody(body) {
+  const { cause_id, amount, type, recurring, is_zakat } = body || {};
+
+  if (amount === undefined) return { error: 'amount is required' };
+  if (typeof amount !== 'number' || !(amount > 0)) return { error: 'amount must be a positive number' };
+  if (cause_id !== undefined && cause_id !== null && !/^\d+$/.test(String(cause_id))) {
+    return { error: 'cause_id must be a cause id' };
+  }
+
+  let donationType;
+  if (type === undefined || type === 'one_time') donationType = 'general';
+  else if (type === 'recurring') donationType = is_zakat ? 'zakat' : 'general';
+  else if (DONATION_TYPES.includes(type)) donationType = type;
+  else return { error: `type must be one of: ${DONATION_TYPES.join(', ')}` };
+
+  return {
+    causeId: cause_id ? Number(cause_id) : null, // null = "where most needed"
+    amount,
+    donationType,
+    recurring: recurring === true || type === 'recurring',
+  };
+}
+
+function sendAllocationError(res, err) {
+  if (err.name === 'AllocationError') return res.status(err.status).json({ error: err.message });
+  return serverError(res, err);
+}
+
+async function requireDonorId(req, res) {
+  const donorId = await users.donorIdForUser(req.user.id);
+  if (!donorId) res.status(403).json({ error: 'Only donor accounts can do this' });
+  return donorId;
+}
+
+// ---------- PREVIEW: how a donation would be split (nothing saved) ----------
+async function previewDonation(req, res) {
+  const parsed = parseDonationBody(req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  try {
+    return res.status(200).json({ allocations: await planAllocation(parsed) });
+  } catch (err) {
+    return sendAllocationError(res, err);
+  }
+}
 
 // ---------- CREATE DONATION ----------
-// Any logged-in user (donor or admin) can make a donation.
+// No cause_id = "where most needed": one pending donation per cause in the split.
+// recurring: true also saves a monthly schedule; this call is the first month.
 async function createDonation(req, res) {
+  const parsed = parseDonationBody(req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+
   try {
-    const { cause_id, amount, type } = req.body;
+    const donorId = await requireDonorId(req, res);
+    if (!donorId) return;
 
-    if (!cause_id || amount === undefined) {
-      return res.status(400).json({ error: 'cause_id and amount are required' });
+    const result = await recordDonation({ userId: req.user.id, donorId, ...parsed });
+
+    let recurringDonation = null;
+    if (parsed.recurring) {
+      const next = new Date();
+      next.setMonth(next.getMonth() + 1);
+      recurringDonation = await money.recurring.create({
+        donor_id: donorId,
+        cause_id: parsed.causeId,
+        amount: parsed.amount,
+        donation_type: parsed.donationType,
+        next_charge_date: next.toISOString().slice(0, 10),
+      });
     }
 
-    if (typeof amount !== 'number' || amount <= 0) {
-      return res.status(400).json({ error: 'amount must be a positive number' });
-    }
-
-    const allowedTypes = ['one_time', 'zakat', 'recurring'];
-    const donationType = allowedTypes.includes(type) ? type : 'one_time';
-
-    // Confirm the cause exists before accepting the donation
-    const { data: cause, error: causeError } = await supabase
-      .from('causes')
-      .select('id, raised_amount')
-      .eq('id', cause_id)
-      .maybeSingle();
-
-    if (causeError) {
-      console.error(causeError);
-      return res.status(500).json({ error: 'Error validating cause' });
-    }
-    if (!cause) {
-      return res.status(404).json({ error: 'Cause not found' });
-    }
-
-    // Insert the donation record
-    const { data: donation, error: donationError } = await supabase
-      .from('donations')
-      .insert([{
-        user_id: req.user.id,
-        cause_id,
-        amount,
-        type: donationType,
-        status: 'completed' // Sprint 1: no real payment gateway yet
-      }])
-      .select('id, user_id, cause_id, amount, type, status, created_at')
-      .single();
-
-    if (donationError) {
-      console.error(donationError);
-      return res.status(500).json({ error: 'Error creating donation' });
-    }
-
-    // Update the cause's raised_amount to reflect this donation
-    const { error: updateError } = await supabase
-      .from('causes')
-      .update({ raised_amount: (cause.raised_amount || 0) + amount })
-      .eq('id', cause_id);
-
-    if (updateError) {
-      // Donation was recorded but the running total failed to update.
-      // Log it clearly so it can be reconciled rather than silently losing the donation.
-      console.error('Donation saved but failed to update cause raised_amount:', updateError);
-    }
-
-    return res.status(201).json({ donation });
+    return res.status(201).json({
+      donation: result.donations[0], // kept for older clients
+      donations: result.donations,
+      allocations: result.allocations,
+      recurring: recurringDonation,
+    });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return sendAllocationError(res, err);
   }
 }
 
-// ---------- LIST MY DONATIONS ----------
+// ---------- MY DONATIONS ----------
 async function getMyDonations(req, res) {
   try {
-    const { data: donations, error } = await supabase
-      .from('donations')
-      .select('id, cause_id, amount, type, status, created_at, causes(title)')
-      .eq('user_id', req.user.id)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error fetching donations' });
-    }
-
-    // Flatten the joined cause title into cause_title for a clean response shape
-    const formatted = donations.map(d => ({
-      id: d.id,
-      cause_id: d.cause_id,
-      cause_title: d.causes ? d.causes.title : null,
-      amount: d.amount,
-      type: d.type,
-      status: d.status,
-      created_at: d.created_at
-    }));
-
-    return res.status(200).json({ donations: formatted });
+    const donorId = await users.donorIdForUser(req.user.id);
+    if (!donorId) return res.status(200).json({ donations: [] });
+    return res.status(200).json({ donations: await donations.listByDonor(donorId) });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-// ---------- LIST DONATIONS FOR A SPECIFIC CAUSE (admin only) ----------
+// ---------- TRACK ONE DONATION: where did the money go? (owner or admin) ----------
+async function getDonationTracking(req, res) {
+  try {
+    const donation = await donations.findById(req.params.id);
+    if (!donation) return res.status(404).json({ error: 'Donation not found' });
+    if (donation.user_id !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'You can only track your own donations' });
+    }
+
+    const utilizations = await money.utilizations.listByDonation(donation.id);
+    const utilized = Math.round(utilizations.reduce((s, u) => s + u.amount, 0) * 100) / 100;
+    const remaining = Math.max(Math.round((donation.amount - utilized) * 100) / 100, 0);
+
+    return res.status(200).json({
+      donation,
+      utilizations,
+      summary: {
+        amount: donation.amount,
+        utilized,
+        remaining,
+        percent_utilized: donation.amount > 0 ? Math.min(Math.round((utilized / donation.amount) * 100), 100) : 0,
+      },
+      // pending -> received -> utilized
+      steps: [
+        { status: 'pending', label: 'Donation recorded', done: true, at: donation.created_at },
+        { status: 'received', label: 'Received by the NGO', done: donation.status !== 'pending' },
+        { status: 'utilized', label: 'Fully spent on the cause', done: donation.status === 'utilized' },
+      ],
+    });
+  } catch (err) {
+    return serverError(res, err);
+  }
+}
+
+// ---------- ADMIN: confirm a donation was received ----------
+// PATCH /donations/:id/status  { status: "received" }
+async function updateDonationStatus(req, res) {
+  try {
+    const { status } = req.body || {};
+    if (status !== 'received') {
+      return res.status(400).json({ error: 'Only status "received" can be set here; "utilized" is set by recording expenses' });
+    }
+    const donation = await donations.findById(req.params.id);
+    if (!donation) return res.status(404).json({ error: 'Donation not found' });
+    if (donation.status !== 'pending') {
+      return res.status(409).json({ error: `Donation is already ${donation.status}` });
+    }
+    return res.status(200).json({ donation: await markReceived(donation) });
+  } catch (err) {
+    return serverError(res, err);
+  }
+}
+
+// ---------- MY RECURRING DONATIONS ----------
+async function getMyRecurring(req, res) {
+  try {
+    const donorId = await users.donorIdForUser(req.user.id);
+    if (!donorId) return res.status(200).json({ recurring: [] });
+    return res.status(200).json({ recurring: await money.recurring.listByDonor(donorId) });
+  } catch (err) {
+    return serverError(res, err);
+  }
+}
+
+async function cancelRecurring(req, res) {
+  try {
+    const donorId = await requireDonorId(req, res);
+    if (!donorId) return;
+    if (!(await money.recurring.cancel(req.params.id, donorId))) {
+      return res.status(404).json({ error: 'Recurring donation not found' });
+    }
+    return res.status(200).json({ message: 'Recurring donation cancelled' });
+  } catch (err) {
+    return serverError(res, err);
+  }
+}
+
+// ---------- ADMIN LISTS ----------
 async function getDonationsByCause(req, res) {
   try {
-    const { causeId } = req.params;
-
-    const { data: donations, error } = await supabase
-      .from('donations')
-      .select('id, user_id, amount, type, status, created_at')
-      .eq('cause_id', causeId)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error fetching donations for cause' });
-    }
-
-    return res.status(200).json({ donations });
+    return res.status(200).json({ donations: await donations.listByCause(req.params.causeId) });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-// ---------- LIST ALL DONATIONS (admin dashboard) ----------
 async function getAllDonations(req, res) {
   try {
-    const { data: donations, error } = await supabase
-      .from('donations')
-      .select('id, amount, type, status, created_at, users(name), causes(title)')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error fetching donations' });
-    }
-
-    const formatted = donations.map(d => ({
-      id: d.id,
-      donor_name: d.users ? d.users.name : null,
-      cause_title: d.causes ? d.causes.title : null,
-      amount: d.amount,
-      type: d.type,
-      status: d.status,
-      created_at: d.created_at
-    }));
-
-    return res.status(200).json({ donations: formatted });
+    return res.status(200).json({ donations: await donations.listAll() });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-module.exports = { createDonation, getMyDonations, getDonationsByCause, getAllDonations };
+module.exports = {
+  previewDonation,
+  createDonation,
+  getMyDonations,
+  getDonationTracking,
+  updateDonationStatus,
+  getMyRecurring,
+  cancelRecurring,
+  getDonationsByCause,
+  getAllDonations,
+  parseDonationBody,
+};

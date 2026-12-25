@@ -1,154 +1,91 @@
-const supabase = require('../config/supabaseClient');
+const causes = require('../repositories/causes.repository');
+const { serverError } = require('./_errors');
 
-// ---------- LIST ALL CAUSES ----------
+const STATUSES = ['active', 'completed', 'paused']; // NGO cause_status enum
+const { CAUSE_DONATION_TYPES } = causes;
+
+function pickCauseFields(body) {
+  const f = {};
+  for (const k of ['title', 'description', 'category', 'target_amount', 'zakat_eligible', 'donation_type', 'status', 'image_url', 'video_url']) {
+    if (body[k] !== undefined) f[k] = body[k];
+  }
+  return f;
+}
+
+function checkCauseFields(f) {
+  if (f.target_amount !== undefined && (typeof f.target_amount !== 'number' || f.target_amount < 0)) {
+    return 'target_amount must be a non-negative number';
+  }
+  if (f.donation_type !== undefined && !CAUSE_DONATION_TYPES.includes(f.donation_type)) {
+    return `donation_type must be one of: ${CAUSE_DONATION_TYPES.join(', ')}`;
+  }
+  if (f.status !== undefined && !STATUSES.includes(f.status)) {
+    return `status must be one of: ${STATUSES.join(', ')}`;
+  }
+  return null;
+}
+
 async function getCauses(req, res) {
   try {
-    const { data: causes, error } = await supabase
-      .from('causes')
-      .select('id, title, description, category, target_amount, raised_amount, zakat_eligible, status, created_at')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error fetching causes' });
-    }
-
-    return res.status(200).json({ causes });
+    return res.status(200).json({ causes: await causes.list() });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-// ---------- GET SINGLE CAUSE ----------
 async function getCauseById(req, res) {
   try {
-    const { id } = req.params;
-
-    const { data: cause, error } = await supabase
-      .from('causes')
-      .select('id, title, description, category, target_amount, raised_amount, zakat_eligible, status, created_at')
-      .eq('id', id)
-      .maybeSingle();
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error fetching cause' });
-    }
-
-    if (!cause) {
-      return res.status(404).json({ error: 'Cause not found' });
-    }
-
+    const cause = await causes.findById(req.params.id);
+    if (!cause) return res.status(404).json({ error: 'Cause not found' });
     return res.status(200).json({ cause });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-// ---------- CREATE CAUSE (admin only) ----------
+// Body: { title, target_amount, description?, category?, zakat_eligible?, donation_type?, image_url?, video_url? }
 async function createCause(req, res) {
   try {
-    const { title, description, category, target_amount, zakat_eligible } = req.body;
-
-    if (!title || target_amount === undefined) {
+    const f = pickCauseFields(req.body || {});
+    if (!f.title || f.target_amount === undefined) {
       return res.status(400).json({ error: 'title and target_amount are required' });
     }
+    const problem = checkCauseFields(f);
+    if (problem) return res.status(400).json({ error: problem });
 
-    if (typeof target_amount !== 'number' || target_amount < 0) {
-      return res.status(400).json({ error: 'target_amount must be a non-negative number' });
-    }
-
-    const { data: cause, error } = await supabase
-      .from('causes')
-      .insert([{
-        title,
-        description: description || null,
-        category: category || null,
-        target_amount,
-        zakat_eligible: !!zakat_eligible,
-        created_by: req.user.id
-      }])
-      .select('id, title, description, category, target_amount, raised_amount, zakat_eligible, status, created_at')
-      .single();
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error creating cause' });
-    }
-
+    const cause = await causes.create({ zakat_eligible: false, ...f });
     return res.status(201).json({ cause });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-// ---------- UPDATE CAUSE (admin only) ----------
 async function updateCause(req, res) {
   try {
-    const { id } = req.params;
-    const { title, description, category, target_amount, zakat_eligible, status } = req.body;
+    const f = pickCauseFields(req.body || {});
+    const problem = checkCauseFields(f);
+    if (problem) return res.status(400).json({ error: problem });
 
-    // Build update object with only provided fields (partial update)
-    const updates = {};
-    if (title !== undefined) updates.title = title;
-    if (description !== undefined) updates.description = description;
-    if (category !== undefined) updates.category = category;
-    if (target_amount !== undefined) updates.target_amount = target_amount;
-    if (zakat_eligible !== undefined) updates.zakat_eligible = !!zakat_eligible;
-    if (status !== undefined) updates.status = status;
-    updates.updated_at = new Date().toISOString();
-
-    const { data: cause, error } = await supabase
-      .from('causes')
-      .update(updates)
-      .eq('id', id)
-      .select('id, title, description, category, target_amount, raised_amount, zakat_eligible, status, created_at')
-      .maybeSingle();
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error updating cause' });
-    }
-
-    if (!cause) {
-      return res.status(404).json({ error: 'Cause not found' });
-    }
-
+    const cause = await causes.update(req.params.id, f);
+    if (!cause) return res.status(404).json({ error: 'Cause not found' });
     return res.status(200).json({ cause });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    return serverError(res, err);
   }
 }
 
-// ---------- DELETE CAUSE (admin only) ----------
 async function deleteCause(req, res) {
   try {
-    const { id } = req.params;
-
-    const { data: deleted, error } = await supabase
-      .from('causes')
-      .delete()
-      .eq('id', id)
-      .select('id')
-      .maybeSingle();
-
-    if (error) {
-      console.error(error);
-      return res.status(500).json({ error: 'Error deleting cause' });
-    }
-
-    if (!deleted) {
+    if (!(await causes.remove(req.params.id))) {
       return res.status(404).json({ error: 'Cause not found' });
     }
-
     return res.status(200).json({ message: 'Cause deleted' });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: 'Unexpected server error' });
+    // Causes with donations can't be deleted (foreign key): suggest pausing.
+    if (err.cause && err.cause.code === '23503') {
+      return res.status(409).json({ error: 'This cause has donations, so it can only be paused or completed, not deleted' });
+    }
+    return serverError(res, err);
   }
 }
 
