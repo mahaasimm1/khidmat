@@ -19,6 +19,7 @@ export default function Layout({ children }) {
           <NavLink to="/causes" style={navStyle}>Causes</NavLink>
           <NavLink to="/events" style={navStyle}>Events</NavLink>
           <NavLink to="/donations" style={navStyle}>Donations</NavLink>
+          <NavLink to="/allocation-rules" style={navStyle}>Allocation rules</NavLink>
         </nav>
         <div style={{ marginTop: 40, fontSize: 13, opacity: 0.8 }}>
           {user && <p>Signed in as {user.name}</p>}

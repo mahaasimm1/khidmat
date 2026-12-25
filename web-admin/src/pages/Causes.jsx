@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Layout from '../components/Layout'
 import { listCauses, createCause, updateCause, deleteCause } from '../api/causes'
 
-const emptyForm = { title: '', description: '', category: '', target_amount: '', zakat_eligible: false }
+// The NGO website's values for causes.donation_type
+const DONATION_TYPES = [
+  { value: 'Both', label: 'Zakat + regular (Both)' },
+  { value: 'Regular Donation', label: 'Regular only (no zakat)' },
+  { value: 'Zakat', label: 'Zakat only' },
+]
+const STATUSES = ['active', 'paused', 'completed']
+const emptyForm = { title: '', description: '', category: '', target_amount: '', donation_type: 'Both', status: 'active' }
 
 export default function Causes() {
   const [causes, setCauses] = useState([])
@@ -48,7 +56,8 @@ export default function Causes() {
       description: cause.description || '',
       category: cause.category || '',
       target_amount: cause.target_amount,
-      zakat_eligible: cause.zakat_eligible,
+      donation_type: cause.donation_type || (cause.zakat_eligible ? 'Both' : 'Regular Donation'),
+      status: cause.status || 'active',
     })
   }
 
@@ -71,10 +80,12 @@ export default function Causes() {
         <input placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
         <input placeholder="Category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
         <input placeholder="Target amount" type="number" value={form.target_amount} onChange={(e) => setForm({ ...form, target_amount: e.target.value })} required />
-        <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <input type="checkbox" checked={form.zakat_eligible} onChange={(e) => setForm({ ...form, zakat_eligible: e.target.checked })} />
-          Zakat eligible
-        </label>
+        <select value={form.donation_type} onChange={(e) => setForm({ ...form, donation_type: e.target.value })} title="Which donations this cause accepts">
+          {DONATION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+        <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} title="Only active causes appear in the app">
+          {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+        </select>
         <input placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} style={{ flexBasis: '100%' }} />
         <button type="submit">{editingId ? 'Update cause' : 'Add cause'}</button>
         {editingId && <button type="button" onClick={() => { setEditingId(null); setForm(emptyForm) }}>Cancel</button>}
@@ -87,7 +98,7 @@ export default function Causes() {
             <th style={th}>Category</th>
             <th style={th}>Target</th>
             <th style={th}>Raised</th>
-            <th style={th}>Zakat</th>
+            <th style={th}>Accepts</th>
             <th style={th}>Status</th>
             <th style={th}></th>
           </tr>
@@ -99,9 +110,10 @@ export default function Causes() {
               <td style={td}>{c.category}</td>
               <td style={td}>{c.target_amount}</td>
               <td style={td}>{c.raised_amount}</td>
-              <td style={td}>{c.zakat_eligible ? 'Yes' : 'No'}</td>
+              <td style={td}>{c.donation_type || (c.zakat_eligible ? 'Both' : 'Regular Donation')}</td>
               <td style={td}>{c.status}</td>
               <td style={td}>
+                <Link to={`/causes/${c.id}/expenses`}><button>Expenses</button></Link>{' '}
                 <button onClick={() => startEdit(c)}>Edit</button>{' '}
                 <button onClick={() => handleDelete(c.id)}>Delete</button>
               </td>
