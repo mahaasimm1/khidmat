@@ -23,6 +23,7 @@ app.use('/api/events', eventsRoutes);
 app.use('/api/donations', donationsRoutes);
 app.use('/api/allocation-rules', allocationRoutes);
 app.use('/api/jobs', jobsRoutes);
+app.use('/api/stats', require('./routes/stats.routes'));
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
