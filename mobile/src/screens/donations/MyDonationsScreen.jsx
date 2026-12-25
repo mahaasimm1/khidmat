@@ -54,7 +54,7 @@ export default function MyDonationsScreen({ navigation }) {
       ) : (
         <FlatList
           data={donations}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); loadDonations(true); }} />}

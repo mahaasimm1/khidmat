@@ -17,7 +17,8 @@
 //       goal, the rest is shared by priority alone (the NGO database needs
 //       every donation to belong to a cause, so there is no "general fund").
 //    e. No eligible cause at all -> error: the donor must pick a cause.
-// Amounts are handled in paisa (integers) so the parts always add up exactly.
+// Amounts are handled as integers (whole rupees, or paisa for amounts with
+// paisa) so the parts always add up exactly.
 
 class AllocationError extends Error {
   constructor(message, status) {
@@ -74,11 +75,14 @@ function allocate({ amount, isZakat = false, causeId = null, causes = [], rules 
   }
 
   // ---- 2. "Where most needed" ----
+  // Whole-rupee donations are split into whole rupees (no "Rs 419.84");
+  // otherwise into paisa. `unit` = paisa per unit we hand out.
+  const unit = total % 100 === 0 ? 100 : 1;
   const eligible = causes
     .filter((c) => c.status === 'active')
     .filter((c) => (isZakat ? c.zakat_eligible : c.accepts_general !== false))
     .map((c) => {
-      const need = Math.max(toPaisa(c.target_amount) - toPaisa(c.raised_amount), 0);
+      const need = Math.ceil(Math.max(toPaisa(c.target_amount) - toPaisa(c.raised_amount), 0) / unit);
       const priority = priorityFor(c, rules, isZakat);
       return { id: c.id, need, priority, score: priority * need, given: 0 };
     });
@@ -90,7 +94,7 @@ function allocate({ amount, isZakat = false, causeId = null, causes = [], rules 
   }
   const candidates = eligible.filter((c) => c.need > 0);
 
-  let left = total;
+  let left = total / unit;
   let open = [...candidates];
 
   while (left > 0 && open.length > 0) {
@@ -143,9 +147,9 @@ function allocate({ amount, isZakat = false, causeId = null, causes = [], rules 
     .filter((c) => c.given > 0)
     .map((c) => ({
       cause_id: c.id,
-      amount: toRupees(c.given),
+      amount: toRupees(c.given * unit),
       priority: c.priority,
-      needed: toRupees(c.need),
+      needed: toRupees(c.need * unit),
     }));
 
   return { allocations };

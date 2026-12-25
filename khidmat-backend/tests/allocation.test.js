@@ -133,3 +133,16 @@ test('category rules match regardless of capital letters (NGO uses "Emergency")'
   const rules = [{ category: 'emergency', priority: 3, active: true }];
   assert.deepEqual(byId(allocate({ amount: 400, causes, rules }).allocations), { flood: 300, lib: 100 });
 });
+
+test('whole-rupee donations are split into whole rupees', () => {
+  const causes = [cause('a', 10000, 0), cause('b', 70000, 0), cause('c', 33333, 0)];
+  const { allocations } = allocate({ amount: 5000, causes });
+  assert.ok(allocations.every((x) => Number.isInteger(x.amount)), JSON.stringify(allocations));
+  assert.equal(allocations.reduce((s, x) => s + x.amount, 0), 5000);
+});
+
+test('amounts with paisa still add up exactly', () => {
+  const causes = [cause('a', 10000, 0), cause('b', 70000, 0), cause('c', 33333, 0)];
+  const { allocations } = allocate({ amount: 1000.55, causes });
+  assert.equal(Math.round(allocations.reduce((s, x) => s + x.amount, 0) * 100), 100055);
+});

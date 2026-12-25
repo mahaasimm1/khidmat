@@ -54,7 +54,7 @@ export default function CauseDetailScreen({ route, navigation }) {
       Alert.alert('Error', 'This cause is unavailable for donation.');
       return;
     }
-    navigation.navigate('Donation', { causeId: cause.id, causeTitle: cause.title });
+    navigation.navigate('Donation', { cause });
   };
 
   return (
@@ -65,13 +65,13 @@ export default function CauseDetailScreen({ route, navigation }) {
       <Text style={styles.description}>{cause?.description || 'No description provided.'}</Text>
 
       <View style={styles.dataBox}>
-        <Text style={styles.dataRow}><Text style={styles.label}>Raised:</Text> {Number(cause?.raised_amount || 0).toLocaleString()}</Text>
-        <Text style={styles.dataRow}><Text style={styles.label}>Target:</Text> {Number(cause?.target_amount || 0).toLocaleString()}</Text>
-        <Text style={styles.dataRow}><Text style={styles.label}>Zakat eligible:</Text> {cause?.zakat_eligible ? 'Yes' : 'No'}</Text>
+        <Text style={styles.dataRow}><Text style={styles.label}>Raised:</Text> Rs {Number(cause?.raised_amount || 0).toLocaleString('en-PK')}</Text>
+        <Text style={styles.dataRow}><Text style={styles.label}>Goal:</Text> Rs {Number(cause?.target_amount || 0).toLocaleString('en-PK')}</Text>
+        <Text style={styles.dataRow}><Text style={styles.label}>Accepts:</Text> {cause?.zakat_eligible && cause?.accepts_general !== false ? 'Zakat, General, Sadaqah' : cause?.zakat_eligible ? 'Zakat only' : 'General, Sadaqah (no zakat)'}</Text>
       </View>
 
-      <Pressable style={styles.primaryButton} onPress={handleDonate}>
-        <Text style={styles.primaryButtonText}>Donate one-time</Text>
+      <Pressable style={[styles.primaryButton, cause?.status !== 'active' && { opacity: 0.5 }]} onPress={handleDonate} disabled={cause?.status !== 'active'}>
+        <Text style={styles.primaryButtonText}>{cause?.status === 'active' ? 'Donate' : 'Not accepting donations'}</Text>
       </Pressable>
       <Pressable style={styles.secondaryButton} onPress={() => navigation.goBack()}>
         <Text style={styles.secondaryButtonText}>Back to causes</Text>

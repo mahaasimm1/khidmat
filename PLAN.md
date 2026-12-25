@@ -131,10 +131,11 @@ Note: the proposal (2.5) says "fresh implementation, existing website as referen
 Everything Person B needs to work on her own. If something here conflicts with a table above, this section wins for B's work.
 
 ### 9.1 Setup (first 30 min of Day 1, or the night before)
+**Mac users:** port 5000 is taken by macOS AirPlay Receiver, so the backend runs locally on **5001** (`PORT=5001` in `.env`).
 1. `git clone https://github.com/mahaasimm1/khidmat` and work on a branch, e.g. `git checkout -b b/people`.
-2. **Backend**: `cd khidmat-backend && npm install`. Copy `.env.example` to `.env` and fill it with the **test project** keys and `JWT_SECRET` you get from Person A privately; never commit them. Read section 10 first. `npm run dev`, then check http://localhost:5000/health.
-3. **Web admin**: `cd web-admin && npm install && cp .env.example .env`, then set `VITE_API_URL=http://localhost:5000/api` (the example says 8000, but the backend runs on 5000). `npm run dev`.
-4. **Mobile**: `cd mobile && npm install && cp .env.example .env`. Install **Expo Go** on your phone. `npx expo start` and scan the QR code. To use your local backend from the phone, set `EXPO_PUBLIC_API_URL=http://<your-laptop-LAN-IP>:5000/api` (not `localhost`). Set `EXPO_PUBLIC_DEMO_MODE=true` to build screens with fake data before the API is ready.
+2. **Backend**: `cd khidmat-backend && npm install`. Copy `.env.example` to `.env` and fill it with the **test project** keys and `JWT_SECRET` you get from Person A privately; never commit them. Read section 10 first. `npm run dev`, then check http://localhost:5001/health.
+3. **Web admin**: `cd web-admin && npm install && cp .env.example .env`, then set `VITE_API_URL=http://localhost:5001/api` (the example says 8000, but the backend runs on 5000). `npm run dev`.
+4. **Mobile**: `cd mobile && npm install && cp .env.example .env`. Install **Expo Go** on your phone. `npx expo start` and scan the QR code. To use your local backend from the phone, set `EXPO_PUBLIC_API_URL=http://<your-laptop-LAN-IP>:5001/api` (not `localhost`). Set `EXPO_PUBLIC_DEMO_MODE=true` to build screens with fake data before the API is ready.
 5. Log in to the web admin with the test admin from `migrations/dev_seed.sql` (signup can't create admins).
 6. Copy the existing patterns: backend = `routes/x.routes.js` → `controllers/x.controller.js` (errors as `{ error: "..." }`, `authenticate` + `requireRole('admin')` from `middleware/auth.middleware.js`). Mobile = `src/api/x.js` using `apiRequest()` + `src/screens/...`. Web = `src/api/x.js` + `src/pages/X.jsx` wrapped in `<Layout>`.
 

@@ -3,6 +3,7 @@
 
 -- The test admin is created with: node scripts/create-admin.js admin@test.local admin123 Test Admin
 -- (a Supabase Auth account, like the website's logins).
+-- Test donor (created through the app signup): donor@test.local / donor123
 
 insert into causes (title, description, goal_amount, raised_amount, donation_type, category) values
   ('Clean Water', 'Hand pumps and water filters for villages in Tharparkar.', 100000, 40000, 'Both', 'Healthcare'),
