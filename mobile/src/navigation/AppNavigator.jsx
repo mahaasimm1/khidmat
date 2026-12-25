@@ -9,6 +9,8 @@ import CauseDetailScreen from '../screens/causes/CauseDetailScreen';
 import DonationScreen from '../screens/donations/DonationScreen';
 import DonationSuccessScreen from '../screens/donations/DonationSuccessScreen';
 import MyDonationsScreen from '../screens/donations/MyDonationsScreen';
+import DonationTrackingScreen from '../screens/donations/DonationTrackingScreen';
+import RecurringDonationsScreen from '../screens/donations/RecurringDonationsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -33,6 +35,8 @@ export default function AppNavigator() {
           <Stack.Screen name="Donation" component={DonationScreen} />
           <Stack.Screen name="DonationSuccess" component={DonationSuccessScreen} />
           <Stack.Screen name="MyDonations" component={MyDonationsScreen} />
+          <Stack.Screen name="DonationTracking" component={DonationTrackingScreen} />
+          <Stack.Screen name="RecurringDonations" component={RecurringDonationsScreen} />
         </>
       )}
     </Stack.Navigator>

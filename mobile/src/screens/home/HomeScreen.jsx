@@ -16,7 +16,7 @@ export default function HomeScreen({ navigation }) {
 
     try {
       const data = await listCauses();
-      setCauses(data.causes || []);
+      setCauses((data.causes || []).filter((c) => c.status === 'active'));
     } catch (err) {
       setError(err.message || 'Unable to load causes.');
     } finally {
@@ -42,7 +42,7 @@ export default function HomeScreen({ navigation }) {
       <Text style={styles.cardTitle}>{item.title}</Text>
       <Text style={styles.cardMeta}>{item.category || 'General'} • {item.status}</Text>
       <Text style={styles.cardDescription} numberOfLines={3}>{item.description || 'No description provided.'}</Text>
-      <Text style={styles.cardAmount}>Raised: {Number(item.raised_amount || 0).toLocaleString()} / {Number(item.target_amount || 0).toLocaleString()}</Text>
+      <Text style={styles.cardAmount}>Raised: Rs {Number(item.raised_amount || 0).toLocaleString('en-PK')} / {Number(item.target_amount || 0).toLocaleString('en-PK')}</Text>
     </Pressable>
   );
 
@@ -57,6 +57,11 @@ export default function HomeScreen({ navigation }) {
           <Text style={styles.logoutText}>Logout</Text>
         </Pressable>
       </View>
+
+      <Pressable style={styles.mostNeeded} onPress={() => navigation.navigate('Donation', {})}>
+        <Text style={styles.mostNeededTitle}>Give where most needed</Text>
+        <Text style={styles.mostNeededText}>We share it between causes by urgency and need.</Text>
+      </Pressable>
 
       <View style={styles.toolbar}>
         <Text style={styles.sectionTitle}>Browse causes</Text>
@@ -74,7 +79,7 @@ export default function HomeScreen({ navigation }) {
       ) : (
         <FlatList
           data={causes}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchCauses(true); }} />}
@@ -97,6 +102,9 @@ const styles = StyleSheet.create({
   logoutText: { fontWeight: '600', color: '#0f172a' },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 10 },
   sectionTitle: { fontSize: 20, fontWeight: '700', color: '#0f172a' },
+  mostNeeded: { marginHorizontal: 20, marginBottom: 16, padding: 16, borderRadius: 14, backgroundColor: '#1d4ed8' },
+  mostNeededTitle: { color: '#fff', fontSize: 17, fontWeight: '700', marginBottom: 4 },
+  mostNeededText: { color: '#dbeafe', fontSize: 13 },
   refreshText: { color: '#1d4ed8', fontWeight: '600' },
   listContent: { paddingHorizontal: 20, paddingBottom: 110 },
   card: {

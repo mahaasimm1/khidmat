@@ -314,3 +314,76 @@ List all donations (admin dashboard view). **Requires auth, admin only.**
 - Attach the token to every protected request as `Authorization: Bearer <token>`.
 - `/causes`, `/events`, and the `GET` donation endpoints are implemented incrementally — check with Person A on which are live before integrating. This doc will be updated as endpoints ship.
 - Dates are ISO 8601 strings in UTC — format them client-side for display.
+
+---
+
+## Sprint 2 — on the NGO database (Person A: money side)
+
+The backend now runs on the NGO website's database. **All ids are numbers** (not uuid strings).
+
+### Changes to existing endpoints
+- **Signup** body: `{ name, email, password (min 6), phone?, city? }`. Always creates a **donor** (`role` is ignored; the NGO has only `donor` and `admin`; volunteers are donors who register for events). Emails are matched case-insensitively. Creates a Supabase Auth login like the website. `409` if the email exists, including emails the NGO has as guest donors/volunteers (message asks them to contact the NGO).
+- **User** object: `{ id, name, email, role: "donor"|"admin", phone, city, donor_id, admin_id, created_at: null }`.
+- **Cause** object adds `donation_type` (`Both` | `Regular Donation` | `Zakat`), `accepts_general`, `image_url`, `video_url`. `zakat_eligible` = Both or Zakat; `accepts_general` (general/sadaqah) = Both or Regular Donation. Creating/updating a cause accepts `donation_type`, or `zakat_eligible: true` (= Both) / `false` (= Regular Donation). `status`: `active | completed | paused`. Deleting a cause that has donations returns `409` (pause or complete it instead).
+- **Event** object: `{ id, title, description, event_type, location, event_date: "YYYY-MM-DD", status, max_volunteers, attending_volunteers, image_url, created_at, cause_id: null }`. `event_type`: `charity_drive | iftar | distribution | Fundraising | other | Community Service` (default `other`). `status`: `upcoming | ongoing | completed | cancelled | Scheduled`.
+- **Donation** object: `{ id, donor_id, cause_id, cause_title, amount, type: "general"|"zakat"|"sadaqah", status: "pending"|"received"|"utilized", notes, created_at }` (admin lists add `donor_name`, `user_id`).
+
+### Donation lifecycle
+`pending` (donor gives in the app) → `received` (admin confirms the money arrived; the cause's raised amount goes up) → `utilized` (admin expenses have used all of it).
+
+### POST /donations
+```json
+{ "cause_id": 3, "amount": 5000, "type": "zakat", "recurring": false }
+```
+- `cause_id` optional: leave out = **where most needed**, split by the allocation rules into **one donation per cause**.
+- `type`: `general` (default) | `zakat` | `sadaqah`. Old values still work: `one_time` = general, `recurring` (+ `is_zakat`).
+- `recurring: true` also saves a monthly schedule; this call is the first month.
+
+**Response `201`:**
+```json
+{
+  "donation": { ... first donation ... },
+  "donations": [ { "id": 41, "cause_id": 3, "cause_title": "Flood Relief", "amount": 2500, "type": "zakat", "status": "pending", ... } ],
+  "allocations": [ { "cause_id": 3, "cause_title": "Flood Relief", "amount": 2500, "priority": 3, "needed": 200000 } ],
+  "recurring": null
+}
+```
+**Errors:** `400` bad amount/type, zakat to a cause that doesn't take zakat, general/sadaqah to a zakat-only cause, or no active cause for "where most needed". `403` account has no donor profile (e.g. admins). `404` cause not found.
+
+### POST /donations/preview
+Same body. Returns `{ "allocations": [...] }` without saving: show the split before the donor confirms.
+
+### PATCH /donations/:id/status (admin)
+`{ "status": "received" }` confirms a pending donation, adds it to the cause's raised amount and notifies the donor. `409` if it isn't pending.
+
+### GET /donations/:id/tracking (owner or admin)
+```json
+{
+  "donation": { ... },
+  "utilizations": [ { "id", "expense_id", "description", "amount": 2000, "date": "2026-12-24", "proof_url", "vendor_name": "Pump Co", "purpose": "Hand pump in Mithi" } ],
+  "summary": { "amount": 5000, "utilized": 2000, "remaining": 3000, "percent_utilized": 40 },
+  "steps": [ { "status": "pending", "label": "Donation recorded", "done": true, "at": "..." },
+             { "status": "received", "label": "Received by the NGO", "done": true },
+             { "status": "utilized", "label": "Fully spent on the cause", "done": false } ]
+}
+```
+
+### GET /donations/recurring/me · DELETE /donations/recurring/:id
+`{ "recurring": [ { "id", "cause_id", "cause_title", "amount", "type", "interval": "monthly", "next_charge_date", "active", "created_at" } ] }`. `cause_title` is "Where most needed" when `cause_id` is null.
+
+### Expenses: GET /causes/:id/expenses · POST /causes/:id/expenses (admin)
+```json
+{ "vendor_name": "Pump Co", "purpose": "Hand pump in Mithi", "amount": 2000, "payment_date": "2026-12-24", "notes": "", "ntn_number": "1234567", "proof_url": "https://..." }
+```
+Saves the expense and spends the cause's **received** donations on it, oldest first (writes `donation_utilizations`). Donations that are fully spent become `utilized`. Each affected donor is notified.
+**Response `201`:** `{ "expense": {...}, "donations_used": 3, "donations_fully_utilized": 1, "donors_notified": 2, "unassigned_amount": 0 }`. `unassigned_amount` > 0 means there wasn't enough unspent received money.
+GET returns `{ "expenses": [...], "total_spent": 6000, "raised_amount": 45000 }`.
+
+### Allocation rules (admin): GET / POST /allocation-rules · PUT / DELETE /allocation-rules/:id
+```json
+{ "name": "Flood emergency", "cause_id": 3, "category": null, "priority": 4, "zakat_only": false, "active": true }
+```
+A rule targets one cause **or** a category. `priority` 1 (normal) to 5 (urgent). For "where most needed", each active cause's share ∝ **priority × amount still needed**, capped at what it needs; if every cause is at its goal, the rest is shared by priority. `zakat_only` rules count only for zakat.
+
+### POST /jobs/run-recurring (admin)
+Creates this month's pending donation for every due recurring schedule. `{ "processed": 2, "failed": [] }`.
