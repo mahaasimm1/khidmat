@@ -5,15 +5,27 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "main": "AppEntry.js",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "org.khidmat.mobile"
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#0f172a"
-      }
-    }
+      },
+      "package": "org.khidmat.mobile"
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "color": "#1d4ed8"
+        }
+      ]
+    ]
   }
 }

@@ -387,3 +387,65 @@ A rule targets one cause **or** a category. `priority` 1 (normal) to 5 (urgent).
 
 ### POST /jobs/run-recurring (admin)
 Creates this month's pending donation for every due recurring schedule. `{ "processed": 2, "failed": [] }`.
+
+---
+
+## Sprint 2 — people side (Person B: volunteers, notifications)
+
+All ids are numbers. A **volunteer** is an NGO donor who has a skills profile and/or registers for events (the NGO has no volunteer role). Registration statuses (NGO `volunteer_registrations`): `registered` (applied) → `confirmed` (admin assigned) → `attended`, or `cancelled`.
+
+**Skills** (fixed list, same in both apps): `medical, logistics, teaching, cooking, driving, fundraising, it, photography, general`.
+
+### Events: changes
+- `GET /events`, `GET /events/:id`: each event also has `requirements: [{ "skill": "medical", "slots": 2 }]`.
+- `attending_volunteers` is kept equal to the number of `confirmed` + `attended` registrations.
+
+### GET /volunteers/me · PUT /volunteers/me
+```json
+{ "skills": ["medical", "logistics"], "availability": "Weekends", "city": "Karachi" }
+```
+**Response:** `{ "profile": { "donor_id": 11, "skills": [...], "availability": "Weekends", "city": "Karachi" } }` (`profile: null` if never filled in). `city` is saved to the NGO `donors.city`. `400` unknown skill; `403` login without a donor profile.
+
+### GET /volunteers/me/assignments
+`{ "assignments": [ { "registration_id", "event_id", "title", "location", "event_date", "event_status", "status", "notes", "registered_at" } ] }`, latest event first.
+
+### POST /events/:id/apply · DELETE /events/:id/apply
+POST body `{ "notes"?: "After 2pm" }` → `201 { "registration": { "id", "event_id", "donor_id", "status": "registered", "notes", "registered_at" } }`. `409` already registered (a `cancelled` registration is reactivated instead). `400` event cancelled/completed. `404` event not found. DELETE (withdraw) sets the registration to `cancelled`.
+
+### GET /volunteers (admin)
+`{ "volunteers": [ { "donor_id", "user_id", "name", "email", "phone", "city", "skills": [], "availability" } ] }`.
+
+### PUT /events/:id/requirements (admin)
+`{ "requirements": [ { "skill": "medical", "slots": 2 } ] }` replaces the event's list. `slots` defaults to 1. **Response:** `{ "requirements": [...] }`.
+
+### GET /events/:id/matches (admin)
+```json
+{
+  "matches": [ { "donor_id": 11, "name": "Ayesha", "email", "phone", "city": "Karachi", "skills": ["medical"], "matched_skills": ["medical"], "city_match": true, "registered": true, "score": 15 } ],
+  "requirements": [ { "skill": "medical", "slots": 2, "filled": 1, "full": false } ],
+  "confirmed_count": 1,
+  "max_volunteers": 20
+}
+```
+**score = 10 × required skills they have + 3 if their city appears in the event location + 2 if they applied.** Highest first; confirmed/attended volunteers are left out. Candidates = everyone with a volunteer profile + everyone who applied to this event.
+
+### GET /events/:id/registrations (admin)
+`{ "registrations": [ { "id", "event_id", "donor_id", "name", "email", "phone", "skills", "status", "notes", "registered_at" } ] }`.
+
+### POST /events/:id/assign (admin)
+`{ "donor_id": 11 }` → `{ "registration": { ..., "status": "confirmed" }, "over_capacity": false }`. Creates the registration if they hadn't applied. Always allowed; `over_capacity: true` if the event was at `max_volunteers` or every slot for their matching skills was full. Notifies the volunteer (`volunteer_confirmed`). `409` already confirmed.
+
+### PATCH /events/:id/registrations/:regId (admin)
+`{ "status": "attended" | "cancelled" | "registered" | "confirmed" }` → `{ "registration" }`.
+
+### Notifications
+- `GET /notifications` → `{ "notifications": [ { "id", "title", "body", "donation_id", "event_id", "cause_id", "read_at": null, "created_at" } ], "unread_count": 3 }`, newest first (last 100). Logins without a donor profile get an empty list.
+- `PATCH /notifications/:id/read` → `{ "notification" }` (`404` if it isn't yours).
+- `PATCH /notifications/read-all` → `{ "updated": 3 }`.
+- `POST /notifications/push-token` `{ "token": "ExponentPushToken[...]" }` → `{ "ok": true }`.
+
+Stored in the NGO `notifications` table (read state in our `app_notification_reads`). Every notification is also sent as an Expo push to the user's devices, with `data: { type, notification_id, donation_id?, event_id?, cause_id? }`. Types: `donation_pledged`, `donation_confirmed`, `fund_utilized`, `volunteer_confirmed`, `event_reminder`.
+
+### POST /jobs/event-reminders (admin)
+Sends `event_reminder` to every **confirmed** volunteer of events dated today or tomorrow (Pakistan time). Anyone who already has a "Reminder…" notification for that event is skipped, so pressing it twice sends nothing new.
+**Response:** `{ "sent": 3, "events": [ { "event_id", "title", "event_date", "sent": 3, "skipped": 0 } ] }`.

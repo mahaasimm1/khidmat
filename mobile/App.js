@@ -7,7 +7,8 @@ import { AuthProvider } from './src/context/AuthContext';
 export default function App() {
   return (
     <AuthProvider>
-      <NavigationContainer>
+      {/* navigationInChildEnabled: screens can navigate('Home') / navigate('MyDonations') to a tab by name. */}
+      <NavigationContainer navigationInChildEnabled>
         <StatusBar style="light" />
         <AppNavigator />
       </NavigationContainer>

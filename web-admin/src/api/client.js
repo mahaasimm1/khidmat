@@ -1,6 +1,6 @@
 // Central place for the backend base URL.
 // Swap between local dev and the deployed Render URL from API_CONTRACT.md.
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
+const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
 function getToken() {
   return localStorage.getItem('khidmat_token')

@@ -18,6 +18,7 @@ export default function Layout({ children }) {
           <NavLink to="/" end style={navStyle}>Dashboard</NavLink>
           <NavLink to="/causes" style={navStyle}>Causes</NavLink>
           <NavLink to="/events" style={navStyle}>Events</NavLink>
+          <NavLink to="/volunteers" style={navStyle}>Volunteers</NavLink>
           <NavLink to="/donations" style={navStyle}>Donations</NavLink>
           <NavLink to="/allocation-rules" style={navStyle}>Allocation rules</NavLink>
         </nav>

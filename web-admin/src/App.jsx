@@ -6,6 +6,7 @@ import Events from './pages/Events'
 import Donations from './pages/Donations'
 import CauseExpenses from './pages/CauseExpenses'
 import AllocationRules from './pages/AllocationRules'
+import Volunteers from './pages/Volunteers'
 import ProtectedRoute from './components/ProtectedRoute'
 
 export default function App() {
@@ -18,6 +19,7 @@ export default function App() {
       <Route path="/donations" element={<ProtectedRoute><Donations /></ProtectedRoute>} />
       <Route path="/causes/:id/expenses" element={<ProtectedRoute><CauseExpenses /></ProtectedRoute>} />
       <Route path="/allocation-rules" element={<ProtectedRoute><AllocationRules /></ProtectedRoute>} />
+      <Route path="/volunteers" element={<ProtectedRoute><Volunteers /></ProtectedRoute>} />
     </Routes>
   )
 }
