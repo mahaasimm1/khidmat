@@ -6,7 +6,8 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "node": "22.14.0"
     },
     "preview": {
       "distribution": "internal",
@@ -15,12 +16,14 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://khidmat-backend-3wia.onrender.com/api"
-      }
+      },
+      "node": "22.14.0"
     },
     "production": {
       "env": {
         "EXPO_PUBLIC_API_URL": "https://khidmat-backend-3wia.onrender.com/api"
-      }
+      },
+      "node": "22.14.0"
     }
   },
   "submit": {

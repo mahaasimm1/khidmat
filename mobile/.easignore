@@ -1,0 +1,10 @@
+# What EAS Build uploads. When this file exists EAS ignores .gitignore, so
+# package-lock.json (git-ignored in the repo) is sent and npm installs the
+# exact tested versions instead of yarn picking the newest ones.
+node_modules/
+.expo/
+dist/
+web-build/
+.env
+.env.local
+*.log

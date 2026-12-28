@@ -26,6 +26,12 @@
           "color": "#1d4ed8"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "7a1239e0-7619-4953-bec1-5c8008db1621"
+      }
+    },
+    "owner": "noor225s-team"
   }
 }
